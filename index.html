@@ -1,0 +1,1366 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Vertex Painter — 頂點著色工具</title>
+<style>
+/* ======== RESET & BASE ======== */
+*{margin:0;padding:0;box-sizing:border-box;}
+html,body{width:100%;height:100%;overflow:hidden;font-family:'Segoe UI',system-ui,sans-serif;background:#1e1e1e;color:#ccc;font-size:13px;user-select:none;}
+
+/* ======== LAYOUT ======== */
+#app{display:flex;width:100%;height:100%;}
+#sidebar{width:280px;min-width:280px;background:#2b2b2b;border-right:1px solid #3a3a3a;display:flex;flex-direction:column;overflow-y:auto;}
+#viewport{flex:1;position:relative;overflow:hidden;}
+canvas{display:block;}
+
+/* ======== SIDEBAR ======== */
+.panel{padding:12px 14px;border-bottom:1px solid #3a3a3a;}
+.panel-title{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.8px;color:#999;margin-bottom:10px;}
+.panel-row{display:flex;align-items:center;margin-bottom:8px;gap:8px;}
+.panel-row label{flex:0 0 70px;font-size:12px;color:#aaa;}
+.panel-row input[type=range]{flex:1;accent-color:#5b9bd5;}
+.panel-row .val{width:40px;text-align:right;font-size:11px;color:#ddd;font-variant-numeric:tabular-nums;}
+
+/* Buttons */
+.btn{padding:6px 12px;border:1px solid #555;background:#3a3a3a;color:#ccc;border-radius:4px;cursor:pointer;font-size:12px;transition:background .15s;}
+.btn:hover{background:#4a4a4a;}
+.btn:active{background:#555;}
+.btn.primary{background:#2a6496;border-color:#357ebd;color:#fff;}
+.btn.primary:hover{background:#357ebd;}
+.btn-group{display:flex;gap:4px;}
+.btn-sm{padding:4px 8px;font-size:11px;}
+
+/* Tool buttons */
+.tool-grid{display:grid;grid-template-columns:1fr 1fr;gap:4px;}
+.tool-btn{padding:8px;border:2px solid transparent;background:#3a3a3a;color:#bbb;border-radius:4px;cursor:pointer;text-align:center;font-size:11px;transition:all .15s;}
+.tool-btn:hover{background:#4a4a4a;}
+.tool-btn.active{border-color:#5b9bd5;background:#2a4a6a;color:#fff;}
+
+/* Color picker area */
+#color-preview{width:100%;height:40px;border-radius:4px;border:1px solid #555;cursor:pointer;position:relative;overflow:hidden;}
+#color-preview .checker{position:absolute;inset:0;background:repeating-conic-gradient(#444 0% 25%,#666 0% 50%) 0 0/16px 16px;}
+#color-preview .swatch{position:absolute;inset:0;}
+.color-inputs{display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:4px;margin-top:8px;}
+.color-input-group{display:flex;flex-direction:column;align-items:center;gap:2px;}
+.color-input-group label{font-size:10px;color:#888;}
+.color-input-group input{width:100%;padding:3px 4px;background:#1e1e1e;border:1px solid #555;border-radius:3px;color:#ddd;text-align:center;font-size:11px;}
+#hex-input{width:100%;margin-top:6px;padding:4px 6px;background:#1e1e1e;border:1px solid #555;border-radius:3px;color:#ddd;text-align:center;font-size:12px;font-family:monospace;}
+
+/* Undo/Redo bar */
+#history-bar{display:flex;align-items:center;gap:6px;padding:8px 14px;border-bottom:1px solid #3a3a3a;background:#252525;}
+#history-bar .btn{font-size:16px;padding:4px 10px;line-height:1;}
+#history-info{font-size:10px;color:#777;margin-left:auto;}
+
+/* Status bar */
+#statusbar{position:absolute;bottom:0;left:0;right:0;height:26px;background:rgba(30,30,30,.9);border-top:1px solid #3a3a3a;display:flex;align-items:center;padding:0 12px;font-size:11px;color:#888;gap:16px;z-index:10;}
+
+/* Drop overlay */
+#drop-overlay{position:absolute;inset:0;background:rgba(42,100,150,.85);display:none;align-items:center;justify-content:center;z-index:100;pointer-events:none;}
+#drop-overlay.show{display:flex;}
+#drop-overlay .drop-text{font-size:24px;color:#fff;font-weight:600;border:3px dashed rgba(255,255,255,.5);padding:40px 60px;border-radius:12px;}
+
+/* Brush cursor */
+#brush-cursor{position:absolute;pointer-events:none;border:2px solid rgba(255,255,255,.6);border-radius:50%;transform:translate(-50%,-50%);z-index:50;display:none;box-shadow:0 0 0 1px rgba(0,0,0,.4);}
+
+/* Toolbar top */
+#toolbar{position:absolute;top:10px;left:50%;transform:translateX(-50%);display:flex;gap:4px;z-index:10;background:rgba(40,40,40,.9);padding:4px 8px;border-radius:6px;border:1px solid #3a3a3a;}
+
+/* Vertex info tooltip */
+#vertex-info{position:absolute;top:10px;right:10px;background:rgba(40,40,40,.9);padding:8px 12px;border-radius:6px;border:1px solid #3a3a3a;font-size:11px;z-index:10;display:none;}
+
+/* Scrollbar */
+#sidebar::-webkit-scrollbar{width:6px;}
+#sidebar::-webkit-scrollbar-track{background:#2b2b2b;}
+#sidebar::-webkit-scrollbar-thumb{background:#555;border-radius:3px;}
+</style>
+</head>
+<body>
+<div id="app">
+  <!-- SIDEBAR -->
+  <div id="sidebar">
+    <!-- History bar -->
+    <div id="history-bar">
+      <button class="btn btn-sm" id="btn-undo" title="Undo (Ctrl+Z)">↩</button>
+      <button class="btn btn-sm" id="btn-redo" title="Redo (Ctrl+Y)">↪</button>
+      <span id="history-info">0 / 0</span>
+    </div>
+
+    <!-- File -->
+    <div class="panel">
+      <div class="panel-title">檔案</div>
+      <div class="btn-group" style="width:100%;">
+        <button class="btn" id="btn-import" style="flex:1;">Import FBX</button>
+        <button class="btn primary" id="btn-export" style="flex:1;">Export FBX</button>
+      </div>
+      <div style="margin-top:6px;font-size:10px;color:#666;text-align:center;">或拖放 FBX 檔案到視窗</div>
+    </div>
+
+    <!-- Tools -->
+    <div class="panel">
+      <div class="panel-title">工具</div>
+      <div class="tool-grid">
+        <button class="tool-btn active" data-tool="paint" title="筆刷繪製 (B)">🖌 筆刷</button>
+        <button class="tool-btn" data-tool="fill" title="填充頂點 (F)">🪣 填充</button>
+        <button class="tool-btn" data-tool="pick" title="點選頂點 (P)">👆 點選</button>
+        <button class="tool-btn" data-tool="box" title="框選頂點 (M)">⬜ 框選</button>
+      </div>
+    </div>
+
+    <!-- Brush Settings -->
+    <div class="panel" id="brush-panel">
+      <div class="panel-title">筆刷設定</div>
+      <div class="panel-row">
+        <label>半徑</label>
+        <input type="range" id="brush-radius" min="1" max="200" value="30" step="1">
+        <span class="val" id="brush-radius-val">30</span>
+      </div>
+      <div class="panel-row">
+        <label>強度</label>
+        <input type="range" id="brush-strength" min="1" max="100" value="100" step="1">
+        <span class="val" id="brush-strength-val">100%</span>
+      </div>
+      <div class="panel-row">
+        <label>衰減</label>
+        <input type="range" id="brush-falloff" min="0" max="100" value="50" step="1">
+        <span class="val" id="brush-falloff-val">50%</span>
+      </div>
+    </div>
+
+    <!-- Color -->
+    <div class="panel">
+      <div class="panel-title">顏色</div>
+      <div id="color-preview">
+        <div class="checker"></div>
+        <div class="swatch" id="color-swatch"></div>
+      </div>
+      <input type="color" id="native-color-picker" style="position:absolute;opacity:0;pointer-events:none;">
+      <div class="color-inputs">
+        <div class="color-input-group"><label>R</label><input type="number" id="c-r" min="0" max="255" value="255"></div>
+        <div class="color-input-group"><label>G</label><input type="number" id="c-g" min="0" max="255" value="255"></div>
+        <div class="color-input-group"><label>B</label><input type="number" id="c-b" min="0" max="255" value="255"></div>
+        <div class="color-input-group"><label>A</label><input type="number" id="c-a" min="0" max="255" value="255"></div>
+      </div>
+      <input type="text" id="hex-input" value="#FFFFFF" maxlength="9" placeholder="#RRGGBBAA">
+    </div>
+
+    <!-- Preset Colors -->
+    <div class="panel">
+      <div class="panel-title">預設色盤</div>
+      <div id="preset-colors" style="display:flex;flex-wrap:wrap;gap:4px;"></div>
+    </div>
+
+    <!-- Display -->
+    <div class="panel">
+      <div class="panel-title">顯示</div>
+      <div class="panel-row">
+        <label>模式</label>
+        <select id="display-mode" style="flex:1;background:#1e1e1e;border:1px solid #555;border-radius:3px;color:#ddd;padding:3px;">
+          <option value="vertexColor">頂點顏色</option>
+          <option value="solid">純色</option>
+          <option value="wireframe">線框</option>
+          <option value="vertexColorWire">頂點顏色+線框</option>
+        </select>
+      </div>
+      <div class="panel-row">
+        <label>背景</label>
+        <input type="color" id="bg-color" value="#1e1e1e" style="width:32px;height:24px;border:1px solid #555;border-radius:3px;cursor:pointer;">
+      </div>
+    </div>
+  </div>
+
+  <!-- VIEWPORT -->
+  <div id="viewport">
+    <div id="drop-overlay"><div class="drop-text">拖放 FBX 檔案到此處</div></div>
+    <div id="brush-cursor"></div>
+    <div id="statusbar">
+      <span id="status-verts">頂點: —</span>
+      <span id="status-faces">面數: —</span>
+      <span id="status-tool">工具: 筆刷</span>
+      <span id="status-hint" style="margin-left:auto;">拖放或匯入 FBX 開始使用</span>
+    </div>
+    <div id="vertex-info"></div>
+  </div>
+</div>
+
+<!-- Three.js & Addons from CDN -->
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.162.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.162.0/examples/jsm/"
+  }
+}
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
+
+// ============================================================
+//  GLOBALS
+// ============================================================
+let scene, camera, renderer, controls;
+let currentMesh = null;          // The loaded mesh
+let currentGeometry = null;      // BufferGeometry with vertex colors
+let wireframeOverlay = null;
+const raycaster = new THREE.Raycaster();
+const mouse = new THREE.Vector2();
+const viewport = document.getElementById('viewport');
+
+// Tool state
+let activeTool = 'paint';       // paint | fill | pick | box
+let isPainting = false;
+let brushScreenRadius = 30;
+let brushStrength = 1.0;
+let brushFalloff = 0.5;
+let paintColor = { r: 1, g: 1, b: 1, a: 1 };
+
+// Box select
+let boxSelecting = false;
+let boxStart = { x: 0, y: 0 };
+let boxDiv = null;
+let selectedVertices = new Set();
+
+// Undo/Redo
+const undoStack = [];
+const redoStack = [];
+const MAX_UNDO = 80;
+
+// Brush cursor
+const brushCursor = document.getElementById('brush-cursor');
+
+// ============================================================
+//  INIT THREE.JS
+// ============================================================
+function initThree() {
+  scene = new THREE.Scene();
+  scene.background = new THREE.Color('#1e1e1e');
+
+  camera = new THREE.PerspectiveCamera(45, 1, 0.1, 10000);
+  camera.position.set(0, 100, 300);
+
+  renderer = new THREE.WebGLRenderer({ antialias: true });
+  renderer.setPixelRatio(window.devicePixelRatio);
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  viewport.insertBefore(renderer.domElement, viewport.firstChild);
+
+  controls = new OrbitControls(camera, renderer.domElement);
+  controls.enableDamping = true;
+  controls.dampingFactor = 0.08;
+  controls.rotateSpeed = 0.8;
+  controls.zoomSpeed = 1.2;
+  controls.panSpeed = 0.6;
+  controls.minDistance = 1;
+  controls.maxDistance = 5000;
+
+  // Lights
+  const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
+  scene.add(ambientLight);
+  const dirLight = new THREE.DirectionalLight(0xffffff, 0.8);
+  dirLight.position.set(200, 400, 300);
+  scene.add(dirLight);
+  const dirLight2 = new THREE.DirectionalLight(0xffffff, 0.3);
+  dirLight2.position.set(-200, -100, -300);
+  scene.add(dirLight2);
+
+  // Grid
+  const grid = new THREE.GridHelper(500, 50, 0x444444, 0x333333);
+  scene.add(grid);
+
+  onResize();
+  window.addEventListener('resize', onResize);
+  animate();
+}
+
+function onResize() {
+  const w = viewport.clientWidth;
+  const h = viewport.clientHeight;
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+  renderer.setSize(w, h);
+}
+
+function animate() {
+  requestAnimationFrame(animate);
+  controls.update();
+  renderer.render(scene, camera);
+}
+
+// ============================================================
+//  FBX IMPORT
+// ============================================================
+function loadFBX(buffer, fileName) {
+  // Remove old mesh
+  if (currentMesh) {
+    scene.remove(currentMesh);
+    if (wireframeOverlay) scene.remove(wireframeOverlay);
+    currentMesh.geometry.dispose();
+    currentMesh.material.dispose();
+    currentMesh = null;
+    wireframeOverlay = null;
+  }
+
+  const loader = new FBXLoader();
+  const blob = new Blob([buffer]);
+  const url = URL.createObjectURL(blob);
+
+  loader.load(url, (fbxGroup) => {
+    URL.revokeObjectURL(url);
+
+    // Find first mesh in the FBX hierarchy
+    let foundMesh = null;
+    fbxGroup.traverse((child) => {
+      if (!foundMesh && child.isMesh) foundMesh = child;
+    });
+
+    if (!foundMesh) {
+      alert('FBX 中找不到 Mesh 物件');
+      return;
+    }
+
+    // Detach geometry
+    let geom = foundMesh.geometry.clone();
+    // Apply world transform
+    foundMesh.updateWorldMatrix(true, false);
+    geom.applyMatrix4(foundMesh.matrixWorld);
+
+    // Ensure we have non-indexed geometry for per-vertex painting
+    if (geom.index) {
+      geom = geom.toNonIndexed();
+    }
+
+    // Ensure vertex colors exist
+    if (!geom.getAttribute('color')) {
+      const count = geom.getAttribute('position').count;
+      const colors = new Float32Array(count * 4);
+      for (let i = 0; i < count; i++) {
+        colors[i * 4] = 1;
+        colors[i * 4 + 1] = 1;
+        colors[i * 4 + 2] = 1;
+        colors[i * 4 + 3] = 1;
+      }
+      geom.setAttribute('color', new THREE.BufferAttribute(colors, 4));
+    } else {
+      // Ensure 4-component colors (add alpha if needed)
+      const existing = geom.getAttribute('color');
+      if (existing.itemSize < 4) {
+        const count = existing.count;
+        const colors = new Float32Array(count * 4);
+        for (let i = 0; i < count; i++) {
+          colors[i * 4] = existing.getX(i);
+          colors[i * 4 + 1] = existing.getY(i);
+          colors[i * 4 + 2] = existing.getZ(i);
+          colors[i * 4 + 3] = existing.itemSize >= 4 ? existing.getW(i) : 1;
+        }
+        geom.setAttribute('color', new THREE.BufferAttribute(colors, 4));
+      }
+    }
+
+    currentGeometry = geom;
+
+    // Create material
+    const mat = new THREE.MeshPhongMaterial({
+      vertexColors: true,
+      side: THREE.DoubleSide,
+      transparent: true,
+    });
+
+    currentMesh = new THREE.Mesh(geom, mat);
+    scene.add(currentMesh);
+
+    // Wireframe overlay
+    const wireMat = new THREE.MeshBasicMaterial({
+      color: 0x000000,
+      wireframe: true,
+      transparent: true,
+      opacity: 0.1,
+    });
+    wireframeOverlay = new THREE.Mesh(geom, wireMat);
+    wireframeOverlay.visible = false;
+    scene.add(wireframeOverlay);
+
+    // Fit camera
+    fitCamera(geom);
+
+    // Update status
+    const posAttr = geom.getAttribute('position');
+    document.getElementById('status-verts').textContent = `頂點: ${posAttr.count}`;
+    document.getElementById('status-faces').textContent = `面數: ${Math.floor(posAttr.count / 3)}`;
+    document.getElementById('status-hint').textContent = fileName || 'FBX 已載入';
+
+    // Clear undo history
+    undoStack.length = 0;
+    redoStack.length = 0;
+    updateHistoryUI();
+
+    applyDisplayMode();
+  }, undefined, (err) => {
+    URL.revokeObjectURL(url);
+    console.error(err);
+    alert('載入 FBX 失敗: ' + err.message);
+  });
+}
+
+function fitCamera(geom) {
+  geom.computeBoundingSphere();
+  const center = geom.boundingSphere.center;
+  const radius = geom.boundingSphere.radius;
+  const dist = radius / Math.tan((camera.fov * Math.PI) / 360) * 1.3;
+  camera.position.set(center.x + dist * 0.5, center.y + dist * 0.3, center.z + dist);
+  controls.target.copy(center);
+  controls.update();
+}
+
+// ============================================================
+//  FBX 7.4 ASCII EXPORT  (Unity / 3ds Max / Maya compatible)
+// ============================================================
+function exportFBX() {
+  if (!currentMesh) { alert('沒有模型可匯出'); return; }
+
+  const geom = currentGeometry;
+  const posAttr = geom.getAttribute('position');
+  const normAttr = geom.getAttribute('normal');
+  const uvAttr = geom.getAttribute('uv');
+  const colorAttr = geom.getAttribute('color');
+  const vertCount = posAttr.count;
+  const triCount = Math.floor(vertCount / 3);
+
+  // Unique IDs for FBX objects
+  const geoId  = 100000;
+  const modelId = 200000;
+  const matId   = 300000;
+
+  // Helper: array to comma-separated string (chunked for readability)
+  function arrStr(arr, perLine = 12) {
+    const parts = [];
+    for (let i = 0; i < arr.length; i += perLine) {
+      parts.push(arr.slice(i, Math.min(i + perLine, arr.length)).join(','));
+    }
+    return parts.join('\n');
+  }
+
+  // --- Vertices (x,y,z triples) ---
+  const verts = new Array(vertCount * 3);
+  for (let i = 0; i < vertCount; i++) {
+    verts[i * 3]     = posAttr.getX(i).toFixed(6);
+    verts[i * 3 + 1] = posAttr.getY(i).toFixed(6);
+    verts[i * 3 + 2] = posAttr.getZ(i).toFixed(6);
+  }
+
+  // --- PolygonVertexIndex (non-indexed triangles: 0,1,-3, 3,4,-6, ...) ---
+  const polyIdx = new Array(vertCount);
+  for (let t = 0; t < triCount; t++) {
+    const base = t * 3;
+    polyIdx[base]     = base;
+    polyIdx[base + 1] = base + 1;
+    polyIdx[base + 2] = -(base + 2 + 1); // FBX: last index is bitwise NOT (-(idx+1))
+  }
+
+  // --- Normals ---
+  let normalsSection = '';
+  if (normAttr) {
+    const norms = new Array(vertCount * 3);
+    for (let i = 0; i < vertCount; i++) {
+      norms[i * 3]     = normAttr.getX(i).toFixed(6);
+      norms[i * 3 + 1] = normAttr.getY(i).toFixed(6);
+      norms[i * 3 + 2] = normAttr.getZ(i).toFixed(6);
+    }
+    normalsSection = `
+		LayerElementNormal: 0 {
+			Version: 102
+			Name: "Normals"
+			MappingInformationType: "ByPolygonVertex"
+			ReferenceInformationType: "Direct"
+			Normals: *${norms.length} {
+				a: ${arrStr(norms)}
+			}
+		}`;
+  }
+
+  // --- UVs ---
+  let uvSection = '';
+  let uvLayerRef = '';
+  if (uvAttr) {
+    const uvs = new Array(vertCount * 2);
+    for (let i = 0; i < vertCount; i++) {
+      uvs[i * 2]     = uvAttr.getX(i).toFixed(6);
+      uvs[i * 2 + 1] = uvAttr.getY(i).toFixed(6);
+    }
+    const uvIdx = new Array(vertCount);
+    for (let i = 0; i < vertCount; i++) uvIdx[i] = i;
+    uvSection = `
+		LayerElementUV: 0 {
+			Version: 101
+			Name: "UVMap"
+			MappingInformationType: "ByPolygonVertex"
+			ReferenceInformationType: "IndexToDirect"
+			UV: *${uvs.length} {
+				a: ${arrStr(uvs)}
+			}
+			UVIndex: *${uvIdx.length} {
+				a: ${arrStr(uvIdx, 24)}
+			}
+		}`;
+    uvLayerRef = `
+			LayerElement:  {
+				Type: "LayerElementUV"
+				TypedIndex: 0
+			}`;
+  }
+
+  // --- Vertex Colors (RGBA) ---
+  let colorSection = '';
+  let colorLayerRef = '';
+  if (colorAttr) {
+    const cols = new Array(vertCount * 4);
+    for (let i = 0; i < vertCount; i++) {
+      cols[i * 4]     = colorAttr.getX(i).toFixed(6);
+      cols[i * 4 + 1] = colorAttr.getY(i).toFixed(6);
+      cols[i * 4 + 2] = colorAttr.getZ(i).toFixed(6);
+      cols[i * 4 + 3] = colorAttr.getW(i).toFixed(6);
+    }
+    const colIdx = new Array(vertCount);
+    for (let i = 0; i < vertCount; i++) colIdx[i] = i;
+    colorSection = `
+		LayerElementColor: 0 {
+			Version: 101
+			Name: "VertexColors"
+			MappingInformationType: "ByPolygonVertex"
+			ReferenceInformationType: "IndexToDirect"
+			Colors: *${cols.length} {
+				a: ${arrStr(cols)}
+			}
+			ColorIndex: *${colIdx.length} {
+				a: ${arrStr(colIdx, 24)}
+			}
+		}`;
+    colorLayerRef = `
+			LayerElement:  {
+				Type: "LayerElementColor"
+				TypedIndex: 0
+			}`;
+  }
+
+  // --- Material layer element ---
+  const matSection = `
+		LayerElementMaterial: 0 {
+			Version: 101
+			Name: ""
+			MappingInformationType: "AllSame"
+			ReferenceInformationType: "IndexToDirect"
+			Materials: *1 {
+				a: 0
+			}
+		}`;
+
+  // --- Assemble FBX ASCII ---
+  const now = new Date();
+  const ts = `${now.getFullYear()}/${String(now.getMonth()+1).padStart(2,'0')}/${String(now.getDate()).padStart(2,'0')} ${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}:${String(now.getSeconds()).padStart(2,'0')}.000`;
+
+  const fbx = `; FBX 7.4.0 project file
+; Created by Vertex Painter
+; ------------------------------------------------
+FBXHeaderExtension:  {
+	FBXHeaderVersion: 1003
+	FBXVersion: 7400
+	CreationTimeStamp:  {
+		Version: 1000
+		Year: ${now.getFullYear()}
+		Month: ${now.getMonth()+1}
+		Day: ${now.getDate()}
+		Hour: ${now.getHours()}
+		Minute: ${now.getMinutes()}
+		Second: ${now.getSeconds()}
+		Millisecond: 0
+	}
+	Creator: "Vertex Painter FBX Exporter"
+	SceneInfo: "SceneInfo::GlobalInfo", "UserData" {
+		Type: "UserData"
+		Version: 100
+		MetaData:  {
+			Version: 100
+			Title: ""
+			Subject: ""
+			Author: "Vertex Painter"
+			Keywords: ""
+			Revision: ""
+			Comment: ""
+		}
+	}
+}
+GlobalSettings:  {
+	Version: 1000
+	Properties70:  {
+		P: "UpAxis", "int", "Integer", "",1
+		P: "UpAxisSign", "int", "Integer", "",1
+		P: "FrontAxis", "int", "Integer", "",2
+		P: "FrontAxisSign", "int", "Integer", "",1
+		P: "CoordAxis", "int", "Integer", "",0
+		P: "CoordAxisSign", "int", "Integer", "",1
+		P: "OriginalUpAxis", "int", "Integer", "",1
+		P: "OriginalUpAxisSign", "int", "Integer", "",1
+		P: "UnitScaleFactor", "double", "Number", "",1
+		P: "OriginalUnitScaleFactor", "double", "Number", "",1
+	}
+}
+Documents:  {
+	Count: 1
+	Document: 1000000, "", "Scene" {
+		Properties70:  {
+			P: "SourceObject", "object", "", ""
+			P: "ActiveAnimStackName", "KString", "", "", ""
+		}
+		RootNode: 0
+	}
+}
+References:  {
+}
+Definitions:  {
+	Version: 100
+	Count: 3
+	ObjectType: "GlobalSettings" {
+		Count: 1
+	}
+	ObjectType: "Geometry" {
+		Count: 1
+		PropertyTemplate: "FbxMesh" {
+			Properties70:  {
+			}
+		}
+	}
+	ObjectType: "Model" {
+		Count: 1
+		PropertyTemplate: "FbxNode" {
+			Properties70:  {
+				P: "QuaternionInterpolate", "enum", "", "",0
+				P: "Visibility", "Visibility", "", "A",1
+			}
+		}
+	}
+	ObjectType: "Material" {
+		Count: 1
+		PropertyTemplate: "FbxSurfacePhong" {
+			Properties70:  {
+				P: "ShadingModel", "KString", "", "", "Phong"
+			}
+		}
+	}
+}
+Objects:  {
+	Geometry: ${geoId}, "Geometry::VertexPaintedMesh", "Mesh" {
+		Vertices: *${verts.length} {
+			a: ${arrStr(verts)}
+		}
+		PolygonVertexIndex: *${polyIdx.length} {
+			a: ${arrStr(polyIdx, 24)}
+		}
+		GeometryVersion: 124${normalsSection}${uvSection}${colorSection}${matSection}
+		Layer: 0 {
+			Version: 100
+			LayerElement:  {
+				Type: "LayerElementNormal"
+				TypedIndex: 0
+			}${uvLayerRef}${colorLayerRef}
+			LayerElement:  {
+				Type: "LayerElementMaterial"
+				TypedIndex: 0
+			}
+		}
+	}
+	Model: ${modelId}, "Model::VertexPaintedMesh", "Mesh" {
+		Version: 232
+		Properties70:  {
+			P: "DefaultAttributeIndex", "int", "Integer", "",0
+			P: "Lcl Translation", "Lcl Translation", "", "A",0,0,0
+			P: "Lcl Rotation", "Lcl Rotation", "", "A",0,0,0
+			P: "Lcl Scaling", "Lcl Scaling", "", "A",1,1,1
+		}
+		Shading: T
+		Culling: "CullingOff"
+	}
+	Material: ${matId}, "Material::DefaultMaterial", "" {
+		Version: 102
+		ShadingModel: "phong"
+		MultiLayer: 0
+		Properties70:  {
+			P: "DiffuseColor", "Color", "", "A",0.8,0.8,0.8
+			P: "AmbientColor", "Color", "", "A",0.2,0.2,0.2
+			P: "EmissiveColor", "Color", "", "A",0,0,0
+			P: "SpecularColor", "Color", "", "A",0.2,0.2,0.2
+			P: "Opacity", "double", "Number", "",1
+		}
+	}
+}
+Connections:  {
+	C: "OO",${modelId},0
+	C: "OO",${geoId},${modelId}
+	C: "OO",${matId},${modelId}
+}
+`;
+
+  // Download
+  const blob = new Blob([fbx], { type: 'text/plain' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'vertex_painted_model.fbx';
+  a.click();
+  URL.revokeObjectURL(url);
+  document.getElementById('status-hint').textContent = '已匯出 FBX (ASCII 7.4)';
+}
+
+// ============================================================
+//  UNDO / REDO
+// ============================================================
+function pushUndoState() {
+  const colorAttr = currentGeometry.getAttribute('color');
+  const snapshot = new Float32Array(colorAttr.array);
+  undoStack.push(snapshot);
+  if (undoStack.length > MAX_UNDO) undoStack.shift();
+  redoStack.length = 0; // clear redo on new action
+  updateHistoryUI();
+}
+
+function undo() {
+  if (!currentGeometry || undoStack.length === 0) return;
+  const colorAttr = currentGeometry.getAttribute('color');
+  // Push current state to redo
+  redoStack.push(new Float32Array(colorAttr.array));
+  // Restore
+  const prev = undoStack.pop();
+  colorAttr.array.set(prev);
+  colorAttr.needsUpdate = true;
+  updateHistoryUI();
+}
+
+function redo() {
+  if (!currentGeometry || redoStack.length === 0) return;
+  const colorAttr = currentGeometry.getAttribute('color');
+  // Push current to undo
+  undoStack.push(new Float32Array(colorAttr.array));
+  // Restore
+  const next = redoStack.pop();
+  colorAttr.array.set(next);
+  colorAttr.needsUpdate = true;
+  updateHistoryUI();
+}
+
+function updateHistoryUI() {
+  document.getElementById('btn-undo').disabled = undoStack.length === 0;
+  document.getElementById('btn-redo').disabled = redoStack.length === 0;
+  document.getElementById('history-info').textContent = `${undoStack.length} / ${undoStack.length + redoStack.length}`;
+}
+
+// ============================================================
+//  BRUSH PAINTING
+// ============================================================
+function getVertexScreenPositions() {
+  if (!currentGeometry) return [];
+  const posAttr = currentGeometry.getAttribute('position');
+  const count = posAttr.count;
+  const results = [];
+  const v = new THREE.Vector3();
+  const w = viewport.clientWidth;
+  const h = viewport.clientHeight;
+
+  for (let i = 0; i < count; i++) {
+    v.set(posAttr.getX(i), posAttr.getY(i), posAttr.getZ(i));
+    if (currentMesh) v.applyMatrix4(currentMesh.matrixWorld);
+    v.project(camera);
+    const sx = (v.x * 0.5 + 0.5) * w;
+    const sy = (-v.y * 0.5 + 0.5) * h;
+    results.push({ index: i, sx, sy, z: v.z });
+  }
+  return results;
+}
+
+function paintAtScreen(sx, sy, isNewStroke) {
+  if (!currentGeometry) return;
+  if (isNewStroke) pushUndoState();
+
+  const colorAttr = currentGeometry.getAttribute('color');
+  const screenVerts = getVertexScreenPositions();
+  const r2 = brushScreenRadius * brushScreenRadius;
+  let painted = false;
+
+  for (const vert of screenVerts) {
+    // Only paint visible vertices (in front of camera)
+    if (vert.z < -1 || vert.z > 1) continue;
+
+    const dx = vert.sx - sx;
+    const dy = vert.sy - sy;
+    const dist2 = dx * dx + dy * dy;
+
+    if (dist2 <= r2) {
+      const dist = Math.sqrt(dist2);
+      const normDist = dist / brushScreenRadius;
+
+      // Falloff: 0 = hard, 1 = linear
+      let falloffMult;
+      if (brushFalloff <= 0) {
+        falloffMult = 1.0;
+      } else {
+        const falloffStart = 1.0 - brushFalloff;
+        if (normDist <= falloffStart) {
+          falloffMult = 1.0;
+        } else {
+          falloffMult = 1.0 - (normDist - falloffStart) / brushFalloff;
+        }
+      }
+
+      const alpha = brushStrength * falloffMult;
+      if (alpha <= 0) continue;
+
+      const i = vert.index;
+      const oldR = colorAttr.getX(i);
+      const oldG = colorAttr.getY(i);
+      const oldB = colorAttr.getZ(i);
+      const oldA = colorAttr.getW(i);
+
+      colorAttr.setXYZW(i,
+        oldR + (paintColor.r - oldR) * alpha,
+        oldG + (paintColor.g - oldG) * alpha,
+        oldB + (paintColor.b - oldB) * alpha,
+        oldA + (paintColor.a - oldA) * alpha
+      );
+      painted = true;
+    }
+  }
+
+  if (painted) {
+    colorAttr.needsUpdate = true;
+  }
+}
+
+function fillVertices(indices) {
+  if (!currentGeometry || indices.size === 0) return;
+  pushUndoState();
+  const colorAttr = currentGeometry.getAttribute('color');
+  for (const i of indices) {
+    colorAttr.setXYZW(i, paintColor.r, paintColor.g, paintColor.b, paintColor.a);
+  }
+  colorAttr.needsUpdate = true;
+}
+
+function pickVertexColor(sx, sy) {
+  if (!currentGeometry) return;
+  const screenVerts = getVertexScreenPositions();
+  let closest = null;
+  let minDist = Infinity;
+
+  for (const vert of screenVerts) {
+    if (vert.z < -1 || vert.z > 1) continue;
+    const dx = vert.sx - sx;
+    const dy = vert.sy - sy;
+    const d = dx * dx + dy * dy;
+    if (d < minDist) {
+      minDist = d;
+      closest = vert;
+    }
+  }
+
+  if (closest && minDist < 400) {
+    const colorAttr = currentGeometry.getAttribute('color');
+    paintColor.r = colorAttr.getX(closest.index);
+    paintColor.g = colorAttr.getY(closest.index);
+    paintColor.b = colorAttr.getZ(closest.index);
+    paintColor.a = colorAttr.getW(closest.index);
+    updateColorUI();
+  }
+}
+
+// ============================================================
+//  BOX SELECT
+// ============================================================
+function initBoxSelect() {
+  boxDiv = document.createElement('div');
+  boxDiv.style.cssText = 'position:absolute;border:1px dashed #5b9bd5;background:rgba(91,155,213,0.15);display:none;pointer-events:none;z-index:60;';
+  viewport.appendChild(boxDiv);
+}
+
+function startBoxSelect(x, y) {
+  boxSelecting = true;
+  boxStart = { x, y };
+  boxDiv.style.left = x + 'px';
+  boxDiv.style.top = y + 'px';
+  boxDiv.style.width = '0px';
+  boxDiv.style.height = '0px';
+  boxDiv.style.display = 'block';
+}
+
+function updateBoxSelect(x, y) {
+  const left = Math.min(boxStart.x, x);
+  const top = Math.min(boxStart.y, y);
+  const w = Math.abs(x - boxStart.x);
+  const h = Math.abs(y - boxStart.y);
+  boxDiv.style.left = left + 'px';
+  boxDiv.style.top = top + 'px';
+  boxDiv.style.width = w + 'px';
+  boxDiv.style.height = h + 'px';
+}
+
+function endBoxSelect(x, y) {
+  boxSelecting = false;
+  boxDiv.style.display = 'none';
+
+  if (!currentGeometry) return;
+
+  const left = Math.min(boxStart.x, x);
+  const top = Math.min(boxStart.y, y);
+  const right = Math.max(boxStart.x, x);
+  const bottom = Math.max(boxStart.y, y);
+
+  const screenVerts = getVertexScreenPositions();
+  selectedVertices.clear();
+
+  for (const vert of screenVerts) {
+    if (vert.z < -1 || vert.z > 1) continue;
+    if (vert.sx >= left && vert.sx <= right && vert.sy >= top && vert.sy <= bottom) {
+      selectedVertices.add(vert.index);
+    }
+  }
+
+  document.getElementById('status-hint').textContent = `已選取 ${selectedVertices.size} 個頂點`;
+}
+
+// ============================================================
+//  EVENT HANDLERS — VIEWPORT
+// ============================================================
+let strokeActive = false;
+let lastPaintTime = 0;
+const PAINT_INTERVAL = 16; // ~60fps painting
+
+function getViewportXY(e) {
+  const rect = viewport.getBoundingClientRect();
+  return { x: e.clientX - rect.left, y: e.clientY - rect.top };
+}
+
+function onPointerDown(e) {
+  if (e.button !== 0) return; // left button only
+  const { x, y } = getViewportXY(e);
+
+  if (activeTool === 'paint') {
+    controls.enabled = false;
+    isPainting = true;
+    strokeActive = true;
+    paintAtScreen(x, y, true); // new stroke → push undo
+  } else if (activeTool === 'fill') {
+    // Fill entire model
+    if (currentGeometry) {
+      const posAttr = currentGeometry.getAttribute('position');
+      const all = new Set();
+      for (let i = 0; i < posAttr.count; i++) all.add(i);
+      fillVertices(all);
+    }
+  } else if (activeTool === 'pick') {
+    pickVertexColor(x, y);
+  } else if (activeTool === 'box') {
+    controls.enabled = false;
+    startBoxSelect(x, y);
+  }
+}
+
+function onPointerMove(e) {
+  const { x, y } = getViewportXY(e);
+
+  // Update brush cursor
+  if (activeTool === 'paint') {
+    brushCursor.style.display = 'block';
+    brushCursor.style.left = (x) + 'px';
+    brushCursor.style.top = (y) + 'px';
+    brushCursor.style.width = (brushScreenRadius * 2) + 'px';
+    brushCursor.style.height = (brushScreenRadius * 2) + 'px';
+  } else {
+    brushCursor.style.display = 'none';
+  }
+
+  if (isPainting && activeTool === 'paint') {
+    const now = performance.now();
+    if (now - lastPaintTime >= PAINT_INTERVAL) {
+      paintAtScreen(x, y, false); // continuing stroke → no undo push
+      lastPaintTime = now;
+    }
+  }
+
+  if (boxSelecting) {
+    updateBoxSelect(x, y);
+  }
+}
+
+function onPointerUp(e) {
+  if (isPainting) {
+    isPainting = false;
+    strokeActive = false;
+    controls.enabled = true;
+    updateHistoryUI();
+  }
+  if (boxSelecting) {
+    const { x, y } = getViewportXY(e);
+    endBoxSelect(x, y);
+    controls.enabled = true;
+  }
+}
+
+// ============================================================
+//  3DS MAX STYLE — Ctrl+MMB radius, Shift+MMB strength
+// ============================================================
+let adjustingBrush = false;
+let adjustMode = null; // 'radius' | 'strength'
+let adjustStartX = 0;
+let adjustStartVal = 0;
+
+function onMiddleDown(e) {
+  if (e.button !== 1) return;
+  if (activeTool !== 'paint') return;
+
+  if (e.ctrlKey || e.metaKey) {
+    // Ctrl + Middle → adjust radius
+    e.preventDefault();
+    adjustingBrush = true;
+    adjustMode = 'radius';
+    adjustStartX = e.clientX;
+    adjustStartVal = brushScreenRadius;
+    controls.enabled = false;
+  } else if (e.shiftKey) {
+    // Shift + Middle → adjust strength
+    e.preventDefault();
+    adjustingBrush = true;
+    adjustMode = 'strength';
+    adjustStartX = e.clientX;
+    adjustStartVal = brushStrength * 100;
+    controls.enabled = false;
+  }
+}
+
+function onMiddleMove(e) {
+  if (!adjustingBrush) return;
+  const dx = e.clientX - adjustStartX;
+
+  if (adjustMode === 'radius') {
+    brushScreenRadius = Math.max(1, Math.min(200, Math.round(adjustStartVal + dx * 0.5)));
+    document.getElementById('brush-radius').value = brushScreenRadius;
+    document.getElementById('brush-radius-val').textContent = brushScreenRadius;
+    updateBrushCursorSize();
+  } else if (adjustMode === 'strength') {
+    const val = Math.max(1, Math.min(100, Math.round(adjustStartVal + dx * 0.3)));
+    brushStrength = val / 100;
+    document.getElementById('brush-strength').value = val;
+    document.getElementById('brush-strength-val').textContent = val + '%';
+  }
+}
+
+function onMiddleUp(e) {
+  if (adjustingBrush) {
+    adjustingBrush = false;
+    adjustMode = null;
+    controls.enabled = true;
+  }
+}
+
+function updateBrushCursorSize() {
+  brushCursor.style.width = (brushScreenRadius * 2) + 'px';
+  brushCursor.style.height = (brushScreenRadius * 2) + 'px';
+}
+
+// ============================================================
+//  DRAG & DROP
+// ============================================================
+function initDragDrop() {
+  const overlay = document.getElementById('drop-overlay');
+  let dragCounter = 0;
+
+  viewport.addEventListener('dragenter', (e) => {
+    e.preventDefault();
+    dragCounter++;
+    overlay.classList.add('show');
+  });
+
+  viewport.addEventListener('dragleave', (e) => {
+    e.preventDefault();
+    dragCounter--;
+    if (dragCounter <= 0) {
+      dragCounter = 0;
+      overlay.classList.remove('show');
+    }
+  });
+
+  viewport.addEventListener('dragover', (e) => {
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'copy';
+  });
+
+  viewport.addEventListener('drop', (e) => {
+    e.preventDefault();
+    dragCounter = 0;
+    overlay.classList.remove('show');
+
+    const files = e.dataTransfer.files;
+    if (files.length > 0) {
+      const file = files[0];
+      if (file.name.toLowerCase().endsWith('.fbx')) {
+        const reader = new FileReader();
+        reader.onload = (ev) => loadFBX(ev.target.result, file.name);
+        reader.readAsArrayBuffer(file);
+      } else {
+        alert('請拖放 .fbx 檔案');
+      }
+    }
+  });
+}
+
+// ============================================================
+//  UI EVENT BINDINGS
+// ============================================================
+function initUI() {
+  // Tool selection
+  document.querySelectorAll('.tool-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.tool-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      activeTool = btn.dataset.tool;
+      document.getElementById('status-tool').textContent = '工具: ' + btn.textContent.trim();
+
+      // If fill tool and we have selected vertices, fill them
+      if (activeTool === 'fill' && selectedVertices.size > 0) {
+        fillVertices(selectedVertices);
+      }
+
+      // Show/hide brush panel
+      document.getElementById('brush-panel').style.display =
+        (activeTool === 'paint') ? '' : 'none';
+
+      brushCursor.style.display = (activeTool === 'paint') ? 'block' : 'none';
+    });
+  });
+
+  // Brush sliders
+  document.getElementById('brush-radius').addEventListener('input', (e) => {
+    brushScreenRadius = parseInt(e.target.value);
+    document.getElementById('brush-radius-val').textContent = brushScreenRadius;
+    updateBrushCursorSize();
+  });
+  document.getElementById('brush-strength').addEventListener('input', (e) => {
+    brushStrength = parseInt(e.target.value) / 100;
+    document.getElementById('brush-strength-val').textContent = e.target.value + '%';
+  });
+  document.getElementById('brush-falloff').addEventListener('input', (e) => {
+    brushFalloff = parseInt(e.target.value) / 100;
+    document.getElementById('brush-falloff-val').textContent = e.target.value + '%';
+  });
+
+  // Color inputs
+  ['c-r', 'c-g', 'c-b', 'c-a'].forEach(id => {
+    document.getElementById(id).addEventListener('input', () => {
+      paintColor.r = parseInt(document.getElementById('c-r').value || 0) / 255;
+      paintColor.g = parseInt(document.getElementById('c-g').value || 0) / 255;
+      paintColor.b = parseInt(document.getElementById('c-b').value || 0) / 255;
+      paintColor.a = parseInt(document.getElementById('c-a').value || 0) / 255;
+      updateColorSwatch();
+      updateHexFromRGBA();
+    });
+  });
+
+  document.getElementById('hex-input').addEventListener('change', (e) => {
+    const hex = e.target.value.replace('#', '');
+    if (hex.length >= 6) {
+      paintColor.r = parseInt(hex.substr(0, 2), 16) / 255;
+      paintColor.g = parseInt(hex.substr(2, 2), 16) / 255;
+      paintColor.b = parseInt(hex.substr(4, 2), 16) / 255;
+      if (hex.length >= 8) {
+        paintColor.a = parseInt(hex.substr(6, 2), 16) / 255;
+      }
+      updateColorUI();
+    }
+  });
+
+  // Color preview click → native picker
+  document.getElementById('color-preview').addEventListener('click', () => {
+    const picker = document.getElementById('native-color-picker');
+    const r = Math.round(paintColor.r * 255);
+    const g = Math.round(paintColor.g * 255);
+    const b = Math.round(paintColor.b * 255);
+    picker.value = '#' + [r, g, b].map(v => v.toString(16).padStart(2, '0')).join('');
+    picker.click();
+  });
+
+  document.getElementById('native-color-picker').addEventListener('input', (e) => {
+    const hex = e.target.value.replace('#', '');
+    paintColor.r = parseInt(hex.substr(0, 2), 16) / 255;
+    paintColor.g = parseInt(hex.substr(2, 2), 16) / 255;
+    paintColor.b = parseInt(hex.substr(4, 2), 16) / 255;
+    updateColorUI();
+  });
+
+  // Preset colors
+  const presets = [
+    '#FF0000', '#00FF00', '#0000FF', '#FFFF00', '#FF00FF', '#00FFFF',
+    '#FFFFFF', '#000000', '#FF8800', '#88FF00', '#0088FF', '#FF0088',
+    '#804000', '#408000', '#004080', '#800040', '#808080', '#C0C0C0',
+    '#FF4444', '#44FF44', '#4444FF', '#FFAA44', '#44FFAA', '#AA44FF',
+  ];
+  const presetContainer = document.getElementById('preset-colors');
+  presets.forEach(hex => {
+    const swatch = document.createElement('div');
+    swatch.style.cssText = `width:22px;height:22px;background:${hex};border:1px solid #555;border-radius:3px;cursor:pointer;`;
+    swatch.title = hex;
+    swatch.addEventListener('click', () => {
+      const h = hex.replace('#', '');
+      paintColor.r = parseInt(h.substr(0, 2), 16) / 255;
+      paintColor.g = parseInt(h.substr(2, 2), 16) / 255;
+      paintColor.b = parseInt(h.substr(4, 2), 16) / 255;
+      updateColorUI();
+    });
+    presetContainer.appendChild(swatch);
+  });
+
+  // File buttons
+  document.getElementById('btn-import').addEventListener('click', () => {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = '.fbx';
+    input.onchange = (e) => {
+      const file = e.target.files[0];
+      if (file) {
+        const reader = new FileReader();
+        reader.onload = (ev) => loadFBX(ev.target.result, file.name);
+        reader.readAsArrayBuffer(file);
+      }
+    };
+    input.click();
+  });
+
+  document.getElementById('btn-export').addEventListener('click', exportFBX);
+
+  // Undo/Redo buttons
+  document.getElementById('btn-undo').addEventListener('click', undo);
+  document.getElementById('btn-redo').addEventListener('click', redo);
+
+  // Display mode
+  document.getElementById('display-mode').addEventListener('change', applyDisplayMode);
+
+  // Background color
+  document.getElementById('bg-color').addEventListener('input', (e) => {
+    scene.background = new THREE.Color(e.target.value);
+  });
+
+  // Keyboard shortcuts
+  document.addEventListener('keydown', (e) => {
+    // Undo: Ctrl+Z
+    if ((e.ctrlKey || e.metaKey) && e.key === 'z' && !e.shiftKey) {
+      e.preventDefault();
+      undo();
+    }
+    // Redo: Ctrl+Y or Ctrl+Shift+Z
+    if ((e.ctrlKey || e.metaKey) && (e.key === 'y' || (e.key === 'z' && e.shiftKey) || (e.key === 'Z' && e.shiftKey))) {
+      e.preventDefault();
+      redo();
+    }
+    // Tool shortcuts
+    if (!e.ctrlKey && !e.metaKey && !e.altKey) {
+      if (e.key === 'b' || e.key === 'B') selectTool('paint');
+      if (e.key === 'f' || e.key === 'F') selectTool('fill');
+      if (e.key === 'p' || e.key === 'P') selectTool('pick');
+      if (e.key === 'm' || e.key === 'M') selectTool('box');
+    }
+    // [ ] to adjust brush size
+    if (e.key === '[') {
+      brushScreenRadius = Math.max(1, brushScreenRadius - 5);
+      document.getElementById('brush-radius').value = brushScreenRadius;
+      document.getElementById('brush-radius-val').textContent = brushScreenRadius;
+      updateBrushCursorSize();
+    }
+    if (e.key === ']') {
+      brushScreenRadius = Math.min(200, brushScreenRadius + 5);
+      document.getElementById('brush-radius').value = brushScreenRadius;
+      document.getElementById('brush-radius-val').textContent = brushScreenRadius;
+      updateBrushCursorSize();
+    }
+  });
+
+  // Viewport mouse events
+  const canvas = renderer.domElement;
+  canvas.addEventListener('pointerdown', (e) => {
+    if (e.button === 0) onPointerDown(e);
+    if (e.button === 1) onMiddleDown(e);
+  });
+  canvas.addEventListener('pointermove', (e) => {
+    onPointerMove(e);
+    onMiddleMove(e);
+  });
+  canvas.addEventListener('pointerup', (e) => {
+    onPointerUp(e);
+    onMiddleUp(e);
+  });
+
+  // Prevent context menu on viewport
+  canvas.addEventListener('contextmenu', e => e.preventDefault());
+
+  updateColorSwatch();
+  updateHistoryUI();
+}
+
+function selectTool(tool) {
+  document.querySelectorAll('.tool-btn').forEach(b => {
+    b.classList.toggle('active', b.dataset.tool === tool);
+  });
+  activeTool = tool;
+  const activeBtn = document.querySelector(`.tool-btn[data-tool="${tool}"]`);
+  document.getElementById('status-tool').textContent = '工具: ' + (activeBtn ? activeBtn.textContent.trim() : tool);
+  document.getElementById('brush-panel').style.display = (tool === 'paint') ? '' : 'none';
+  brushCursor.style.display = (tool === 'paint') ? 'block' : 'none';
+}
+
+function updateColorUI() {
+  document.getElementById('c-r').value = Math.round(paintColor.r * 255);
+  document.getElementById('c-g').value = Math.round(paintColor.g * 255);
+  document.getElementById('c-b').value = Math.round(paintColor.b * 255);
+  document.getElementById('c-a').value = Math.round(paintColor.a * 255);
+  updateColorSwatch();
+  updateHexFromRGBA();
+}
+
+function updateColorSwatch() {
+  const r = Math.round(paintColor.r * 255);
+  const g = Math.round(paintColor.g * 255);
+  const b = Math.round(paintColor.b * 255);
+  const a = paintColor.a;
+  document.getElementById('color-swatch').style.background = `rgba(${r},${g},${b},${a})`;
+}
+
+function updateHexFromRGBA() {
+  const r = Math.round(paintColor.r * 255);
+  const g = Math.round(paintColor.g * 255);
+  const b = Math.round(paintColor.b * 255);
+  const a = Math.round(paintColor.a * 255);
+  const hex = '#' + [r, g, b, a].map(v => v.toString(16).padStart(2, '0')).join('').toUpperCase();
+  document.getElementById('hex-input').value = hex;
+}
+
+function applyDisplayMode() {
+  if (!currentMesh) return;
+  const mode = document.getElementById('display-mode').value;
+
+  currentMesh.material.vertexColors = (mode !== 'solid');
+  currentMesh.material.wireframe = (mode === 'wireframe');
+  currentMesh.material.needsUpdate = true;
+
+  if (wireframeOverlay) {
+    wireframeOverlay.visible = (mode === 'vertexColorWire');
+  }
+}
+
+// ============================================================
+//  BOOT
+// ============================================================
+initThree();
+initBoxSelect();
+initDragDrop();
+initUI();
+updateColorUI();
+
+</script>
+</body>
+</html>
